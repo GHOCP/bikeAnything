@@ -20,14 +20,21 @@
 <dialog id="editor" autofocus><form id="edit-form"></form></dialog>
 <template id="picture-viewer-template">
 <dialog class="picture-viewer" autofocus>
-  <header class="row"><h2 data-picture-title></h2><button type="button" class="secondary" data-picture-close>Close</button></header>
-  <img alt="">
-  <footer class="row">
-    <button type="button" class="secondary" data-picture-step="-1">Previous</button>
-    <span data-picture-count aria-live="polite"></span>
-    <button type="button" class="secondary" data-picture-step="1">Next</button>
-    <button type="button" class="secondary" data-picture-save hidden>Save file</button>
-  </footer>
+  <header class="row picture-viewer-header">
+    <h2 data-picture-title></h2>
+    <div class="picture-viewer-actions">
+      <button type="button" class="secondary" data-picture-save hidden>Save file</button>
+      <button type="button" class="secondary" data-picture-cover>Add as cover</button>
+      <button type="button" class="secondary photo-delete-icon" data-picture-delete aria-label="Delete photo" title="Delete photo"><span aria-hidden="true"></span></button>
+      <button type="button" class="secondary" data-picture-close>Close</button>
+    </div>
+  </header>
+  <div class="picture-viewer-stage">
+    <button type="button" class="secondary" data-picture-step="-1" aria-label="Previous photo" title="Previous photo">←</button>
+    <img alt="">
+    <button type="button" class="secondary" data-picture-step="1" aria-label="Next photo" title="Next photo">→</button>
+  </div>
+  <footer class="picture-viewer-footer"><span data-picture-count aria-live="polite"></span></footer>
 </dialog>
 </template>
 <div id="status" role="status"></div>

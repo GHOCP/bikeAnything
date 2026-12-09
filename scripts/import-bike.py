@@ -26,6 +26,7 @@ strings = [words(node) for node in xml('xl/sharedStrings.xml')]
 relations = {node.get('Id'): node.get('Target') for node in xml('xl/_rels/workbook.xml.rels')}
 sheets = {}
 diagrams = {}
+ride_images = {}
 reference_names = ['TERMINOLOGIES', 'FRAME', 'BRAKE', 'HUB', 'WHEEL', 'CHAIN', 'HEADSET', 'ZERO FRICTION']
 
 
@@ -37,19 +38,18 @@ def related_path(path, element):
     return target.lstrip('/') if target.startswith('/') else posixpath.normpath(f'{directory}/{target}')
 
 
-def extract_diagrams(sheet_path, drawing):
+def drawing_images(sheet_path, drawing):
     drawing_path = related_path(sheet_path, drawing)
-    images = []
     for anchor in xml(drawing_path):
         for image in anchor.iter('blip'):
-            if not any(key.endswith('}embed') for key in image.attrib):
-                continue
-            media = related_path(drawing_path, image)
-            destination = Path('diagrams') / posixpath.basename(media)
-            destination.parent.mkdir(exist_ok=True)
-            destination.write_bytes(source.read(media))
-            images.append(destination.as_posix())
-    return images
+            if any(key.endswith('}embed') for key in image.attrib):
+                yield anchor, related_path(drawing_path, image)
+
+
+def write_image(media, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(source.read(media))
+    return destination.as_posix()
 
 for sheet in xml('xl/workbook.xml').iter('sheet'):
     target = relations[sheet.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')]
@@ -74,8 +74,19 @@ for sheet in xml('xl/workbook.xml').iter('sheet'):
     name = sheet.get('name')
     sheets[name] = rows
     drawing = root.find('drawing')
-    if name in reference_names and drawing is not None:
-        diagrams[name] = extract_diagrams(path, drawing)
+    if drawing is None:
+        continue
+    if name in reference_names:
+        diagrams[name] = [write_image(media, Path('diagrams') / posixpath.basename(media))
+                          for _, media in drawing_images(path, drawing)]
+    if name == 'RIDE HISTORY':
+        for anchor, media in drawing_images(path, drawing):
+            row = int(anchor.findtext('from/row', '-1')) + 1
+            if anchor.findtext('from/col') != '5' or not rows.get(row, {}).get('C') or rows[row].get('D') is None:
+                continue
+            name = f'row-{row}-{posixpath.basename(media)}'
+            photo_path = write_image(media, Path('diagrams/ride-photos') / name)
+            ride_images.setdefault(row, []).append(photo_path)
 
 
 def day(value):
@@ -102,7 +113,7 @@ for part in parts:
         if part['id'] == start:
             part['bundle'] = dict(end=end, fields=fields)
 
-rides = [dict(id=str(i), bike='Brompton G Line', date=day(r['C']), distance=float(r['D']), note=r.get('E',''))
+rides = [dict(id=str(i), bike='Brompton G Line', date=day(r['C']), distance=float(r['D']), note=r.get('E',''), photos=ride_images.get(i, []))
          for i, r in sheets['RIDE HISTORY'].items() if r.get('C') and r.get('D') is not None]
 trip = sheets['GUILIN TRIP']
 days = [dict(date=day(trip[i]['B']), transport=trip[i].get('C',''), route=trip[i].get('D',''),
