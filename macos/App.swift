@@ -1,7 +1,8 @@
 import AppKit
 import WebKit
+import UniformTypeIdentifiers
 
-final class BikeApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class BikeApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var webView: WKWebView!
     private let storageKey = "BikeWorkspace"
@@ -31,6 +32,8 @@ final class BikeApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
             forMainFrameOnly: true
         ))
         controller.add(self, name: "saveWorkspace")
+        controller.add(self, name: "saveAttachment")
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "readPasteboard")
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -71,13 +74,67 @@ final class BikeApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard !smokeTest, message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
-              let value = message.body as? String else { return }
+        guard !smokeTest, message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true else { return }
+        if message.name == "saveAttachment" {
+            if let attachment = message.body as? [String: String] { exportAttachment(attachment) }
+            return
+        }
+        guard message.name == "saveWorkspace", let value = message.body as? String else { return }
         do {
             try FileManager.default.createDirectory(at: workspaceURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(value.utf8).write(to: workspaceURL, options: .atomic)
         } catch {
             NSAlert(error: error).beginSheetModal(for: window)
+        }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard !smokeTest, message.name == "readPasteboard", message.frameInfo.isMainFrame,
+              message.frameInfo.request.url?.isFileURL == true else {
+            replyHandler(nil, "Pasteboard access is unavailable.")
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        let imagesOnly = message.body as? String == "photos"
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                                         options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        var files: [[String: String]] = []
+        var skipped = 0
+        for url in urls {
+            let type = UTType(filenameExtension: url.pathExtension)
+            if imagesOnly && type?.conforms(to: .image) != true { skipped += 1; continue }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true, let size = values.fileSize, size <= 10 * 1024 * 1024,
+                  let bytes = try? Data(contentsOf: url), bytes.count <= 10 * 1024 * 1024 else {
+                skipped += 1
+                continue
+            }
+            files.append(["name": url.lastPathComponent, "type": type?.preferredMIMEType ?? "",
+                          "base64": bytes.base64EncodedString()])
+        }
+        if urls.isEmpty, let image = NSImage(pasteboard: pasteboard),
+           let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+           let png = bitmap.representation(using: .png, properties: [:]) {
+            if png.count <= 10 * 1024 * 1024 {
+                files.append(["name": "Pasted image.png", "type": "image/png", "base64": png.base64EncodedString()])
+            } else { skipped += 1 }
+        }
+        replyHandler(["files": files, "skipped": skipped], nil)
+    }
+
+    private func exportAttachment(_ attachment: [String: String]) {
+        guard let name = attachment["name"], let encoded = attachment["base64"],
+              let data = Data(base64Encoded: encoded), data.count <= 10 * 1024 * 1024 else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (name as NSString).lastPathComponent
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let destination = panel.url else { return }
+            do {
+                try data.write(to: destination, options: .atomic)
+            } catch {
+                NSAlert(error: error).beginSheetModal(for: self.window)
+            }
         }
     }
 

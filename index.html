@@ -10,14 +10,26 @@
 <body>
 <div class="shell">
 <aside>
-<a class="brand" href="#garage"><span class="brand-mark">b</span>bikeAnything</a>
+<a class="brand" href="#garage">bikeAnything</a>
 <nav aria-label="Main navigation">
 <a href="#garage">Garage</a><a href="#reference">Reference</a>
 </nav>
 </aside>
 <main><div id="view"></div></main>
 </div>
-<dialog id="editor"><form id="edit-form"></form></dialog>
+<dialog id="editor" autofocus><form id="edit-form"></form></dialog>
+<template id="picture-viewer-template">
+<dialog class="picture-viewer" autofocus>
+  <header class="row"><h2 data-picture-title></h2><button type="button" class="secondary" data-picture-close>Close</button></header>
+  <img alt="">
+  <footer class="row">
+    <button type="button" class="secondary" data-picture-step="-1">Previous</button>
+    <span data-picture-count aria-live="polite"></span>
+    <button type="button" class="secondary" data-picture-step="1">Next</button>
+    <button type="button" class="secondary" data-picture-save hidden>Save file</button>
+  </footer>
+</dialog>
+</template>
 <div id="status" role="status"></div>
 </body>
 </html>
